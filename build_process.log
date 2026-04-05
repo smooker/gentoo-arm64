@@ -1,0 +1,70 @@
+= RPi5 Kernel Build Process Log =
+Date: 2026-04-05
+Build host: shp (10.15.0.16, 14 physical cores, crossdev aarch64-unknown-linux-musl-gcc 15.2.1)
+
+== Timeline ==
+
+06:13  QEMU kernel build started (build-rpi5-kernel.sh, -j4 local) — too slow
+06:20  Discovered TCG multi-thread — qemu-rpi5.sh updated (-accel tcg,thread=multi, 8G RAM)
+06:30  Decision: cross-compile from host, NOT in QEMU
+06:35  crossdev on st started — cancelled (st too slow, shp already has toolchain)
+06:39  shp confirmed: full crossdev aarch64-unknown-linux-musl-gcc 15.2.1
+06:39  shp$ mkdir -p ~/gentoo-arm64
+06:40  st$  scp .config-rpi5 build-rpi5-cross.sh 10.15.0.16:~/gentoo-arm64/
+06:41  st$  scp linux-6.19.10.tar.xz 10.15.0.16:~/gentoo-arm64/  (156MB, 18sec)
+06:42  shp$ cd ~/gentoo-arm64 && tar xf linux-6.19.10.tar.xz
+06:42  shp$ bash build-rpi5-cross.sh — FAIL: distcc to self
+06:43  Fixed: build-rpi5-on-shp.sh (no distcc, local -j nproc)
+06:45  st$  scp build-rpi5-on-shp.sh 10.15.0.16:~/gentoo-arm64/
+06:46  shp$ bash build-rpi5-on-shp.sh — STARTED
+       Source: linux-6.19.10, out-of-tree: build-rpi5/
+       Toolchain: aarch64-unknown-linux-musl-gcc 15.2.1
+       Local build, -j$(nproc) on shp (14 cores)
+06:55  BUILD COMPLETE!
+       Image-rpi5: 76MB (monolithic, all built-in)
+       bcm2712-rpi-5-b.dtb: 22KB
+       Source: linux-6.19.10 (untouched)
+       Build time: ~9 min on shp (14 cores)
+
+== Next ==
+  shp$ mkdir -p configs && cp build-rpi5/.config configs/rpi5.config
+06:56  shp$ mkdir -p configs && cp build-rpi5/.config configs/rpi5.config
+06:58  st$  scp configs/rpi5.config + Image-rpi5 + bcm2712-rpi-5-b.dtb from shp → st
+       rpi5.config: 310KB, Image-rpi5: 75MB (9sec), bcm2712-rpi-5-b.dtb: 22KB
+       All files on st in work/gentoo-arm64/gentoo-arm64/
+06:58  git init + .gitignore + initial commit (15 files, ~150MB)
+06:59  git push → ntr-git:repos/gentoo-arm64.git — OK
+
+== Config ==
+
+Strategy: monolithic kernel (all =y, CONFIG_MODULES=n)
+Source: linux-6.19.10 (from kernel.org, cross-compiled for arm64)
+Base config: .config-rpi5 (6.19.10 defconfig + BCM2712 RPi5 drivers)
+Out-of-tree build: build-rpi5/ (source stays clean)
+
+Key RPi5 options forced =y:
+  ARCH_BCM2835, PINCTRL_BCM2712, BCM2835_MBOX, RASPBERRYPI_FIRMWARE
+  MMC_BCM2835, MMC_SDHCI_IPROC (SD card boot)
+  PCIE_BRCMSTB (CRITICAL: RP1 southbridge behind PCIe)
+  BCMGENET (Ethernet), USB_DWC3, USB_DWC2, USB_XHCI_HCD
+  BRCMFMAC + BRCMFMAC_SDIO (WiFi CYW43455)
+  BT + BT_BCM + BT_HCIUART_BCM (Bluetooth)
+  DRM_V3D + DRM_VC4 (GPU)
+  BLK_DEV_NBD, DM_CRYPT, CRYPTO_AES/XTS/SHA256/SHA512 (NBD root + crypto)
+  BLK_DEV_INITRD, IP_PNP, IP_PNP_DHCP (initramfs + early net)
+  SERIAL_AMBA_PL011 (RPi5 uses ttyAMA10!)
+
+== Lessons learned ==
+
+1. QEMU ARM64 emulation: TCG thread=multi is MANDATORY (10x speedup)
+2. Don't compile in QEMU — cross-compile from x86_64 host
+3. shp already had crossdev — no need for crossdev on st
+4. distcc from QEMU to shp works but QEMU orchestration is the bottleneck
+5. Direct build on shp (14 local cores) >> distcc from st/QEMU
+6. Out-of-tree build (O=) keeps source clean for multiple device configs
+
+== Output (expected) ==
+
+Image-rpi5                    — monolithic ARM64 kernel
+bcm2712-rpi-5-b.dtb           — RPi5 device tree
+build-rpi5/.config             — save as configs/rpi5.config after success
