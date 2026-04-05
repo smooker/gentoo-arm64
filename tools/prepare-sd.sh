@@ -96,9 +96,17 @@ cp "$BOOT_FILES/fixup4.dat" "$MNT_BOOT/"
 cp "$BOOT_FILES/config.txt" "$MNT_BOOT/"
 cp "$BOOT_FILES/cmdline.txt" "$MNT_BOOT/"
 cp "$PROJ/Image-rpi5" "$MNT_BOOT/"
-cp "$PROJ/bcm2712-rpi-5-b.dtb" "$MNT_BOOT/"
+# DTBs — use Foundation DTBs (correct HDMI register addresses)
+cp "$BOOT_FILES/bcm2712-rpi-5-b.dtb" "$MNT_BOOT/"
+cp "$BOOT_FILES/bcm2712d0-rpi-5-b.dtb" "$MNT_BOOT/" 2>/dev/null || true
+# DT overlays (vc4-kms-v3d required by config.txt)
+if [ -d "$BOOT_FILES/overlays" ]; then
+    mkdir -p "$MNT_BOOT/overlays"
+    cp "$BOOT_FILES/overlays/"*.dtbo "$MNT_BOOT/overlays/"
+fi
 echo "  OK:"
 ls -lh "$MNT_BOOT/"
+ls -lh "$MNT_BOOT/overlays/" 2>/dev/null || true
 
 # ============================================================
 # 5. Root partition — from qcow2

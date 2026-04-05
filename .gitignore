@@ -18,6 +18,17 @@ initramfs.cpio.gz
 # Extracted kernel source (rebuild from tarball)
 linux-6.19.10/
 linux-6.18.18*/
+linux-rpi-6.12.y/
+
+# Source tarballs (too large)
+rpi-linux-*.tar.gz
+tarballs/
+
+# TFTP root (runtime, bind-mounted)
+tftpboot/
+
+# Kernel binaries (in kernels/ dir, tracked separately)
+kernels/
 
 # Mount points
 mnt/

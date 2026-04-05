@@ -114,11 +114,18 @@ $SCFG --enable BCM2711_THERMAL
 $SCFG --enable ARM_RASPBERRYPI_CPUFREQ
 $SCFG --enable SENSORS_RASPBERRYPI_HWMON
 
-# GPU + early framebuffer
+# GPU + DRM
 $SCFG --enable DRM_V3D
 $SCFG --enable DRM_VC4
-$SCFG --enable DRM_SIMPLEDRM
-$SCFG --enable SYSFB_SIMPLEFB
+
+# Early framebuffer — FB_SIMPLE takes over firmware-initialized simplefb
+# FB_SIMPLE conflicts with DRM_SIMPLEDRM, so disable SIMPLEDRM
+$SCFG --enable FB
+$SCFG --enable FB_CFB_FILLRECT
+$SCFG --enable FB_CFB_COPYAREA
+$SCFG --enable FB_CFB_IMAGEBLIT
+$SCFG --enable FB_SIMPLE
+$SCFG --disable DRM_SIMPLEDRM
 
 # Filesystems
 $SCFG --enable EXT4_FS
@@ -131,12 +138,15 @@ $SCFG --enable BLK_DEV_INITRD
 $SCFG --enable RD_GZIP
 $SCFG --enable RD_XZ
 $SCFG --enable RD_ZSTD
-if [ -f "$BASEDIR/initramfs.cpio.gz" ]; then
-    $SCFG --set-str INITRAMFS_SOURCE "$BASEDIR/initramfs.cpio.gz"
-    echo "=== Embedding initramfs: $BASEDIR/initramfs.cpio.gz ==="
-else
-    echo "=== WARNING: initramfs.cpio.gz not found, kernel will have no initramfs ==="
-fi
+# TEMPORARILY DISABLED — debugging HDMI, no initramfs needed
+# if [ -f "$BASEDIR/initramfs.cpio.gz" ]; then
+#     $SCFG --set-str INITRAMFS_SOURCE "$BASEDIR/initramfs.cpio.gz"
+#     echo "=== Embedding initramfs: $BASEDIR/initramfs.cpio.gz ==="
+# else
+#     echo "=== WARNING: initramfs.cpio.gz not found, kernel will have no initramfs ==="
+# fi
+$SCFG --set-str INITRAMFS_SOURCE ""
+echo "=== initramfs DISABLED (debug mode) ==="
 
 # Crypto (dm-crypt / LUKS)
 $SCFG --enable DM_CRYPT

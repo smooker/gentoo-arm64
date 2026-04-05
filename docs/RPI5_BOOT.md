@@ -82,6 +82,44 @@ DHCP server provides IP + TFTP server address (option 66).
 
 Useful for development — iterate without touching SD card.
 
+### Bind-mount workflow (st)
+
+Claude подготвя файловете в `tftpboot/` вътре в проекта.
+Smooker bind-mount-ва директорията към `/tftpboot` на host-a:
+
+```bash
+# На st като root:
+mount --bind /chroot/claude/home/claude-agent/work/gentoo-arm64/gentoo-arm64/tftpboot /tftpboot
+```
+
+Предимства:
+- Claude може да update-ва файлове директно (Image, DTB, config.txt)
+- Промените са видими за TFTP сървъра веднага (без копиране)
+- Няма нужда от root достъп за Claude — пише в chroot, smooker bind-mount-ва веднъж
+- RPi5 boot-ва по мрежа от `/tftpboot` без промяна на SD карта
+
+Пътища:
+- Chroot (Claude): `~/work/gentoo-arm64/gentoo-arm64/tftpboot/`
+- Host (smooker): `/chroot/claude/home/claude-agent/work/gentoo-arm64/gentoo-arm64/tftpboot/`
+- TFTP root: `/tftpboot/` (bind-mount от горното)
+
+### tftpboot/ съдържание
+
+```
+/tftpboot/
+├── Image-rpi5              Наше ядро (monolithic, ~77MB)
+├── start4.elf              Foundation firmware (от оригинален SD)
+├── fixup4.dat              Foundation firmware fixup
+├── bcm2712-rpi-5-b.dtb     Foundation DTB (78KB, НЕ upstream 22KB!)
+├── bcm2712d0-rpi-5-b.dtb   Foundation DTB за D0 stepping
+├── config.txt              Boot config (dtoverlay=vc4-kms-v3d)
+├── cmdline.txt             Kernel cmdline
+└── overlays/
+    ├── vc4-kms-v3d.dtbo    DRM overlay (generic)
+    ├── vc4-kms-v3d-pi5.dtbo  DRM overlay (RPi5 specific)
+    └── vc4-kms-v3d-pi4.dtbo  DRM overlay (RPi4 fallback)
+```
+
 ## Critical kernel options (monolithic, all =y)
 
 ```
@@ -110,11 +148,15 @@ BCMGENET=y
 # Serial (via RP1)
 SERIAL_AMBA_PL011=y  # ttyAMA10
 
-# Display
+# Display — early framebuffer
+FB=y
+FB_SIMPLE=y           # firmware simplefb — CONFIRMED WORKING
+FB_CFB_FILLRECT=y
+FB_CFB_COPYAREA=y
+FB_CFB_IMAGEBLIT=y
+# DRM_SIMPLEDRM=n    # conflicts with FB_SIMPLE, don't enable both
 DRM_V3D=y
 DRM_VC4=y
-DRM_SIMPLEDRM=y      # early HDMI before VC4
-SYSFB_SIMPLEFB=y
 
 # Debug
 NETCONSOLE=y
@@ -128,6 +170,18 @@ BLK_DEV_INITRD=y
 
 1. Don't use `kernel=Image-rpi5` in config.txt — use default `kernel_2712.img` name
 2. RPi5 auto-falls back to TFTP if SD fails — useful for debug
-3. SIMPLEDRM is essential for HDMI without serial console
+3. **FB_SIMPLE=y е правилният early framebuffer** (НЕ DRM_SIMPLEDRM). Stock RPi OS ползва
+   FB_SIMPLE. Firmware-ът създава simplefb DT node, FB_SIMPLE го поема. ПОТВЪРДЕНО 2026-04-05.
 4. Everything on RPi5 depends on PCIe/RP1 — if PCIe fails, device is blind
 5. UART is ttyAMA10, NOT ttyAMA0 (RPi4 habit)
+6. **КРИТИЧНО: Upstream DTB ≠ Foundation DTB!** Upstream kernel 6.19.10 DTB е 22KB,
+   Foundation е 78KB. HDMI register адреси са РАЗЛИЧНИ (upstream: `0x7c701400`,
+   Foundation: `0x7ef00700`). Firmware-ът (start4.elf) чете DTB-то за HDMI init —
+   грешни адреси = ивици на екрана. ВИНАГИ ползвай Foundation DTB + firmware.
+7. `config.txt` ТРЯБВА да има `dtoverlay=vc4-kms-v3d` — без него firmware-ът
+   не зарежда DRM overlay и HDMI не работи правилно.
+8. Bind-mount workflow: Claude пише в `tftpboot/`, smooker bind-mount-ва към
+   `/tftpboot` — бърза итерация без SD card.
+9. **SError Interrupt / kernel panic** след успешен framebuffer init (2026-04-05) —
+   вероятно от driver probe на хардуер с грешни адреси (Foundation DTB + upstream kernel
+   несъвместимост), или PCIe/RP1 init проблем. TODO: debug с earlycon/netconsole.

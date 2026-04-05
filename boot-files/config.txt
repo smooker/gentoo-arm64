@@ -3,18 +3,25 @@
 # 64-bit mode
 arm_64bit=1
 
-# Kernel
+# Kernel — use RPi5 default name or explicit
 kernel=Image-rpi5
 device_tree=bcm2712-rpi-5-b.dtb
 
-# Serial console (RPi5 uses ttyAMA10)
+# Serial console (RPi5 uses ttyAMA10 via RP1)
 enable_uart=1
 
 # GPU memory (enough for HDMI console)
 gpu_mem=64
+
+# DRM VC4 V3D — CRITICAL for HDMI output
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
 
 # Disable overscan
 disable_overscan=1
 
 # PCIe (RP1 southbridge)
 dtparam=pciex1_gen=2
+
+# Run as fast as firmware allows
+arm_boost=1

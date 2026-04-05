@@ -70,6 +70,13 @@ Goal: busybox (static) + nbd-client (static) + init script → NBD root boot
 - `build-nbd-aarch64.sh` — cross-compile nbd-client + deps on shp
 - `mk-initramfs.sh` — pack initramfs.cpio.gz from initramfs/ dir (run locally)
 
+## TODO — RPi5 boot debug
+
+- [ ] Get USB-to-serial adapter (3.3V TTL, GPIO 14/15, ttyAMA10 115200)
+- [ ] Verify new kernel (with SIMPLEDRM) actually on SD — fix-sd-boot.sh copies from boot partition, not project dir!
+- [ ] EEPROM BOOT_ORDER=f4 has no network(2) — add 2 for PXE: `BOOT_ORDER=0xf21`
+- [ ] If HDMI still black with SIMPLEDRM: try earlycon=pl011,0x107d001000 in cmdline.txt
+
 ## Known issues
 
 - Write tool produces CRLF — always `sed -i 's/\r$//'` after writing
