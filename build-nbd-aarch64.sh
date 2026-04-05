@@ -10,6 +10,8 @@
 #   - crossdev -t aarch64-unknown-linux-musl (already installed)
 #   - meson + ninja (for glib)
 #   - Source tarballs in $BASEDIR/src/ (deploy-nbd-build.sh puts them there)
+#
+# Principle: NO pkg-config. All paths are explicit CFLAGS/LDFLAGS relative to SYSROOT.
 
 set -e
 
@@ -81,7 +83,9 @@ echo "=== libffi OK: $(ls -lh $SYSROOT/lib/libffi.a 2>/dev/null || ls -lh $SYSRO
 # Fix: libffi sometimes installs to lib64
 if [ -f "$SYSROOT/lib64/libffi.a" ] && [ ! -f "$SYSROOT/lib/libffi.a" ]; then
     cp "$SYSROOT/lib64/libffi.a" "$SYSROOT/lib/"
-    cp -r "$SYSROOT/lib64/pkgconfig/libffi.pc" "$SYSROOT/lib/pkgconfig/" 2>/dev/null || true
+    mkdir -p "$SYSROOT/include"
+    cp "$SYSROOT/lib64/../include/ffi.h" "$SYSROOT/include/" 2>/dev/null || true
+    cp "$SYSROOT/lib64/../include/ffitarget.h" "$SYSROOT/include/" 2>/dev/null || true
 fi
 
 # ============================================================
@@ -119,21 +123,18 @@ if [ ! -d glib-2.84.4 ]; then
     tar xf glib-2.84.4.tar.xz
 fi
 
-# Create meson cross-file
+# Create meson cross-file — NO pkg-config, direct paths only
 cat > "$SRCDIR/aarch64-musl-cross.txt" << CROSSEOF
 [binaries]
 c = '$(command -v ${CC})'
 ar = '$(command -v ${AR})'
 strip = '$(command -v ${STRIP})'
-pkgconfig = 'pkg-config'
 
 [built-in options]
 c_args = ['-I${SYSROOT}/include']
 c_link_args = ['-L${SYSROOT}/lib']
 
 [properties]
-sys_root = '${SYSROOT}'
-pkg_config_libdir = '${SYSROOT}/lib/pkgconfig'
 needs_exe_wrapper = true
 
 [host_machine]
@@ -148,7 +149,6 @@ echo "=== Cross-file created ==="
 cd glib-2.84.4
 rm -rf build-aarch64
 
-PKG_CONFIG_PATH="$SYSROOT/lib/pkgconfig" \
 meson setup build-aarch64 \
     --cross-file "$SRCDIR/aarch64-musl-cross.txt" \
     --prefix="$SYSROOT" \
@@ -178,26 +178,59 @@ echo "=== Step 5/5: nbd-3.27.0 (nbd-client) ==="
 echo "========================================="
 
 cd "$SRCDIR"
-if [ ! -d nbd-3.27.0 ]; then
-    tar xf nbd-3.27.0.tar.xz
-fi
+# Always re-extract to ensure clean source (patch applies cleanly only once)
+rm -rf nbd-3.27.0
+tar xf nbd-3.27.0.tar.xz
 cd nbd-3.27.0
 make distclean 2>/dev/null || true
 rm -f config.cache config.status
 
+# PATCH nbd-client.c: nbd-3.27.0 bug — persist_mode_main() definition is
+# inside #if HAVE_NETLINK (line 939-1205), but the CALL SITE at line 1713
+# has NO #if HAVE_NETLINK guard. With --without-libnl (HAVE_NETLINK=0),
+# the function definition is skipped but the call still compiles →
+# "implicit declaration of function persist_mode_main" error.
+# Fix: wrap lines 1713-1727 with #if HAVE_NETLINK / #endif.
+if ! grep -q 'PATCHED: persist_mode' nbd-client.c; then
+    patch -p1 <<'PATCHEOF'
+--- a/nbd-client.c
++++ b/nbd-client.c
+@@ -1710,6 +1710,7 @@
+ 		}
+ 	}
+
++#if HAVE_NETLINK /* PATCHED: persist_mode_main needs netlink */
+ 	if (netlink) {
+ 		int index = -1;
+ 		if (cur_client->dev) {
+@@ -1726,6 +1727,7 @@
+ 		return 0;
+ 	}
+ 	/* Go daemon */
++#endif /* HAVE_NETLINK */
+
+ #ifndef NOFORK
+ 	if(!nofork) {
+PATCHEOF
+    echo "=== Patched nbd-client.c: persist_mode_main guard added ==="
+else
+    echo "=== nbd-client.c already patched ==="
+fi
+grep -n 'PATCHED\|persist_mode' nbd-client.c | head -5
+
 # Determine glib lib directory (lib or lib64)
 GLIB_LIBDIR="$SYSROOT/lib"
-GLIB_INTERNAL_INCLUDE="$SYSROOT/lib/glib-2.0/include"
+GLIB_INTERNAL="$SYSROOT/lib/glib-2.0/include"
 if [ ! -f "$GLIB_LIBDIR/libglib-2.0.a" ] && [ -f "$SYSROOT/lib64/libglib-2.0.a" ]; then
     GLIB_LIBDIR="$SYSROOT/lib64"
-    GLIB_INTERNAL_INCLUDE="$SYSROOT/lib64/glib-2.0/include"
+    GLIB_INTERNAL="$SYSROOT/lib64/glib-2.0/include"
 fi
 
 ./configure \
     --host=aarch64-unknown-linux-musl \
     --without-gnutls \
     --without-libnl \
-    GLIB_CFLAGS="-I${SYSROOT}/include/glib-2.0 -I${GLIB_INTERNAL_INCLUDE} -DPCRE2_STATIC" \
+    GLIB_CFLAGS="-I${SYSROOT}/include/glib-2.0 -I${GLIB_INTERNAL} -DPCRE2_STATIC" \
     GLIB_LIBS="-L${GLIB_LIBDIR} -lglib-2.0 -L${SYSROOT}/lib -lpcre2-8 -lffi -lz -latomic -lm -pthread"
 
 make nbd-client \

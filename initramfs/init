@@ -1,0 +1,239 @@
+#!/bin/sh
+# initramfs /init — DHCP-driven NBD or local boot for Gentoo ARM64
+#
+# Boot logic:
+#   1. DHCP on first available interface
+#   2. If DHCP option 17 (root-path) contains "nbd:" → NBD root boot
+#   3. If no root-path or no "nbd:" → local boot from SD card
+#
+# DHCP root-path format for NBD:
+#   nbd:SERVER:PORT:EXPORT    (e.g. nbd:10.15.0.1:10809:rpi5)
+#   nbd:SERVER:PORT           (export defaults to "default")
+#   nbd:SERVER                (port 10809, export "default")
+#
+# Kernel cmdline overrides (optional):
+#   nbd_server=IP        Force NBD server (skip DHCP decision)
+#   nbd_port=PORT        Override port (default: 10809)
+#   nbd_export=NAME      Override export name (default: "default")
+#   nbd_dev=/dev/nbdN    NBD device (default: /dev/nbd0)
+#   local_root=/dev/XXX  Local root device (default: /dev/mmcblk0p2)
+#   rootfstype=TYPE      Filesystem type (default: ext4)
+#   init=/sbin/init      Real init (default: /sbin/init)
+#   boot=nbd             Force NBD boot (skip DHCP)
+#   boot=local           Force local boot (skip DHCP)
+
+set -e
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+CYAN='\033[0;36m'
+NC='\033[0m'
+
+msg()  { echo -e "${GREEN}[init]${NC} $*"; }
+warn() { echo -e "${YELLOW}[init]${NC} $*"; }
+info() { echo -e "${CYAN}[init]${NC} $*"; }
+die()  { echo -e "${RED}[init] FATAL:${NC} $*"; echo "Dropping to shell..."; exec /bin/sh; }
+
+# ============================================================
+# 1. Mount pseudo-filesystems
+# ============================================================
+msg "Gentoo ARM64 initramfs starting..."
+mount -t proc none /proc
+mount -t sysfs none /sys
+mount -t devtmpfs none /dev 2>/dev/null || {
+    mount -t tmpfs none /dev
+    mknod /dev/console c 5 1
+    mknod /dev/null c 5 1
+}
+
+# Create nbd devices if missing
+for i in 0 1 2 3; do
+    [ -b /dev/nbd$i ] || mknod /dev/nbd$i b 43 $((i * 32))
+done
+
+# ============================================================
+# 2. Parse kernel cmdline
+# ============================================================
+CMDLINE=$(cat /proc/cmdline)
+
+cmdline_val() {
+    local val
+    val=$(echo "$CMDLINE" | tr ' ' '\n' | grep "^${1}=" | tail -1 | cut -d= -f2-)
+    echo "${val:-$2}"
+}
+
+cmdline_has() {
+    echo "$CMDLINE" | tr ' ' '\n' | grep -q "^${1}$"
+}
+
+BOOT_MODE=$(cmdline_val boot "")
+NBD_SERVER=$(cmdline_val nbd_server "")
+NBD_PORT=$(cmdline_val nbd_port "10809")
+NBD_EXPORT=$(cmdline_val nbd_export "default")
+NBD_DEV=$(cmdline_val nbd_dev "/dev/nbd0")
+LOCAL_ROOT=$(cmdline_val local_root "/dev/mmcblk0p2")
+ROOT_TYPE=$(cmdline_val rootfstype "ext4")
+REAL_INIT=$(cmdline_val init "/sbin/init")
+
+# ============================================================
+# 3. Network — find interface and DHCP
+# ============================================================
+# Skip network if forced local boot
+if [ "$BOOT_MODE" = "local" ]; then
+    msg "boot=local on cmdline, skipping network"
+else
+    msg "Bringing up network..."
+
+    # Find first ethernet interface
+    IFACE=""
+    for try in eth0 end0 enp0s1 enp1s0; do
+        if [ -d "/sys/class/net/$try" ]; then
+            IFACE="$try"
+            break
+        fi
+    done
+
+    if [ -z "$IFACE" ]; then
+        # Scan /sys/class/net for anything that isn't lo
+        for d in /sys/class/net/*; do
+            name=$(basename "$d")
+            [ "$name" = "lo" ] && continue
+            IFACE="$name"
+            break
+        done
+    fi
+
+    if [ -n "$IFACE" ]; then
+        ip link set "$IFACE" up
+        sleep 2
+
+        msg "Running DHCP on $IFACE..."
+
+        # udhcpc script — captures root-path (option 17)
+        mkdir -p /etc/udhcpc /tmp
+        cat > /etc/udhcpc/default.script <<'UDHCPC'
+#!/bin/sh
+case "$1" in
+    bound|renew)
+        ip addr flush dev "$interface"
+        ip addr add "$ip/$mask" dev "$interface"
+        [ -n "$router" ] && ip route add default via "$router" dev "$interface"
+        [ -n "$dns" ] && echo "nameserver $dns" > /etc/resolv.conf
+        # Save root-path (option 17) for init to read
+        echo "$rootpath" > /tmp/dhcp_rootpath
+        echo "$siaddr" > /tmp/dhcp_siaddr
+        ;;
+esac
+UDHCPC
+        chmod +x /etc/udhcpc/default.script
+
+        if udhcpc -i "$IFACE" -n -q -t 5 -T 3 -O rootpath -s /etc/udhcpc/default.script 2>/dev/null; then
+            msg "DHCP OK on $IFACE"
+            DHCP_ROOTPATH=$(cat /tmp/dhcp_rootpath 2>/dev/null)
+            DHCP_SIADDR=$(cat /tmp/dhcp_siaddr 2>/dev/null)
+
+            if [ -n "$DHCP_ROOTPATH" ]; then
+                info "DHCP root-path: $DHCP_ROOTPATH"
+            fi
+        else
+            warn "DHCP failed on $IFACE"
+        fi
+    else
+        warn "No network interface found"
+    fi
+fi
+
+# ============================================================
+# 4. Decide boot mode: NBD or local
+# ============================================================
+
+# Priority:
+#   1. boot=nbd or boot=local on cmdline → forced
+#   2. nbd_server= on cmdline → NBD
+#   3. DHCP root-path starts with "nbd:" → NBD
+#   4. Otherwise → local
+
+if [ "$BOOT_MODE" = "nbd" ] || [ -n "$NBD_SERVER" ]; then
+    BOOT_MODE="nbd"
+    msg "NBD boot (cmdline)"
+elif [ "$BOOT_MODE" = "local" ]; then
+    msg "Local boot (cmdline)"
+elif echo "$DHCP_ROOTPATH" | grep -qi '^nbd:'; then
+    BOOT_MODE="nbd"
+    # Parse nbd:SERVER:PORT:EXPORT
+    NBD_SERVER=$(echo "$DHCP_ROOTPATH" | cut -d: -f2)
+    port=$(echo "$DHCP_ROOTPATH" | cut -d: -f3)
+    export=$(echo "$DHCP_ROOTPATH" | cut -d: -f4)
+    [ -n "$port" ] && NBD_PORT="$port"
+    [ -n "$export" ] && NBD_EXPORT="$export"
+    msg "NBD boot (DHCP root-path)"
+else
+    BOOT_MODE="local"
+    msg "Local boot (no NBD in DHCP)"
+fi
+
+# ============================================================
+# 5a. NBD boot path
+# ============================================================
+if [ "$BOOT_MODE" = "nbd" ]; then
+    [ -z "$NBD_SERVER" ] && die "NBD boot selected but no server specified!"
+
+    info "NBD: ${NBD_SERVER}:${NBD_PORT} export=${NBD_EXPORT} dev=${NBD_DEV}"
+
+    RETRIES=5
+    CONNECTED=0
+    for i in $(seq 1 $RETRIES); do
+        nbd-client "$NBD_SERVER" "$NBD_PORT" "$NBD_DEV" \
+            -name "$NBD_EXPORT" -b 4096 -persist 2>&1 && CONNECTED=1 && break
+        warn "NBD attempt $i/$RETRIES failed, retrying in 3s..."
+        sleep 3
+    done
+
+    [ "$CONNECTED" = "1" ] || die "NBD connect failed after $RETRIES attempts"
+
+    SIZE=$(blockdev --getsize64 "$NBD_DEV" 2>/dev/null || echo "?")
+    msg "NBD connected: ${NBD_DEV} (${SIZE} bytes)"
+
+    ROOT_DEV="$NBD_DEV"
+fi
+
+# ============================================================
+# 5b. Local boot path
+# ============================================================
+if [ "$BOOT_MODE" = "local" ]; then
+    ROOT_DEV="$LOCAL_ROOT"
+    info "Local root: ${ROOT_DEV}"
+
+    # Wait for device to appear (SD card may be slow)
+    WAIT=0
+    while [ ! -b "$ROOT_DEV" ] && [ "$WAIT" -lt 10 ]; do
+        sleep 1
+        WAIT=$((WAIT + 1))
+    done
+    [ -b "$ROOT_DEV" ] || die "Local root device ${ROOT_DEV} not found after ${WAIT}s"
+fi
+
+# ============================================================
+# 6. Mount root and switch
+# ============================================================
+msg "Mounting ${ROOT_DEV} (${ROOT_TYPE}) on /mnt/root..."
+mount -t "$ROOT_TYPE" -o ro "$ROOT_DEV" /mnt/root || die "Failed to mount ${ROOT_DEV}!"
+
+# Find init
+if [ ! -x "/mnt/root${REAL_INIT}" ]; then
+    for try in /sbin/init /sbin/openrc-init /bin/init; do
+        if [ -x "/mnt/root${try}" ]; then
+            REAL_INIT="$try"
+            break
+        fi
+    done
+fi
+[ -x "/mnt/root${REAL_INIT}" ] || die "No init found on root!"
+
+msg "Switching to ${ROOT_DEV}, init=${REAL_INIT} [mode=${BOOT_MODE}]"
+
+umount /proc /sys 2>/dev/null
+
+exec switch_root /mnt/root "$REAL_INIT"
+die "switch_root failed!"
