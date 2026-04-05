@@ -82,7 +82,8 @@ $SCFG --enable USB_DWC2
 $SCFG --enable USB_XHCI_HCD
 $SCFG --enable USB_XHCI_PLATFORM
 $SCFG --enable SERIAL_8250_BCM2835AUX
-$SCFG --enable SERIAL_8250_BCM7271
+# BCM7271 (brcmuart) DISABLED — causes SError on RPi5 upstream kernel
+$SCFG --disable SERIAL_8250_BCM7271
 $SCFG --enable SERIAL_AMBA_PL011
 $SCFG --enable BCM2835_WDT
 $SCFG --enable DMA_BCM2835

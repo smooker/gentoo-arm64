@@ -31,7 +31,7 @@ esac
 
 # Project dir — adjust if needed
 PROJ="/chroot/claude/home/claude-agent/work/gentoo-arm64/gentoo-arm64"
-BOOT_FILES="$PROJ/boot-files"
+BOOT_FILES="$PROJ/tftpboot"
 QCOW2="$PROJ/rpi5.qcow2"
 
 echo "=== RPi5 SD card: $DEV ==="
@@ -72,8 +72,8 @@ echo "  p1=$P1 (boot)  p2=$P2 (root)  p3=$P3 (data)"
 # ============================================================
 echo "=== Formatting ==="
 mkfs.vfat -F 32 -n BOOT "$P1"
-mkfs.ext4 -L ROOT -q "$P2"
-mkfs.ext4 -L DATA -q "$P3"
+mkfs.ext4 -F -L ROOT -q "$P2"
+mkfs.ext4 -F -L DATA -q "$P3"
 
 # ============================================================
 # 3. Mount
@@ -90,20 +90,8 @@ mount "$P3" "$MNT_DATA"
 # ============================================================
 # 4. Boot partition
 # ============================================================
-echo "=== Boot partition ==="
-cp "$BOOT_FILES/start4.elf" "$MNT_BOOT/"
-cp "$BOOT_FILES/fixup4.dat" "$MNT_BOOT/"
-cp "$BOOT_FILES/config.txt" "$MNT_BOOT/"
-cp "$BOOT_FILES/cmdline.txt" "$MNT_BOOT/"
-cp "$PROJ/Image-rpi5" "$MNT_BOOT/"
-# DTBs — use Foundation DTBs (correct HDMI register addresses)
-cp "$BOOT_FILES/bcm2712-rpi-5-b.dtb" "$MNT_BOOT/"
-cp "$BOOT_FILES/bcm2712d0-rpi-5-b.dtb" "$MNT_BOOT/" 2>/dev/null || true
-# DT overlays (vc4-kms-v3d required by config.txt)
-if [ -d "$BOOT_FILES/overlays" ]; then
-    mkdir -p "$MNT_BOOT/overlays"
-    cp "$BOOT_FILES/overlays/"*.dtbo "$MNT_BOOT/overlays/"
-fi
+echo "=== Boot partition (from tftpboot/) ==="
+rsync -r --no-owner --no-group "$BOOT_FILES/" "$MNT_BOOT/"
 echo "  OK:"
 ls -lh "$MNT_BOOT/"
 ls -lh "$MNT_BOOT/overlays/" 2>/dev/null || true
