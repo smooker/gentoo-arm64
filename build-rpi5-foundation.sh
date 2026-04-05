@@ -84,6 +84,11 @@ $SCFG --enable RD_ZSTD
 $SCFG --set-str INITRAMFS_SOURCE ""
 echo "=== initramfs DISABLED (debug mode) ==="
 
+# WiFi + BT firmware (brcmfmac needs firmware at probe time, before rootfs)
+$SCFG --set-str EXTRA_FIRMWARE "brcm/brcmfmac43455-sdio.bin brcm/brcmfmac43455-sdio.raspberrypi,5-model-b.txt brcm/brcmfmac43455-sdio.clm_blob brcm/BCM4345C0.raspberrypi,5-model-b.hcd brcm/BCM4345C0.hcd"
+$SCFG --set-str EXTRA_FIRMWARE_DIR "$BASEDIR/firmware"
+echo "=== WiFi/BT firmware embedded ==="
+
 # Crypto (dm-crypt / LUKS)
 $SCFG --enable DM_CRYPT
 $SCFG --enable CRYPTO_AES
