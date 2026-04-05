@@ -33,7 +33,13 @@ Build host: shp (10.15.0.16, 14 physical cores, crossdev aarch64-unknown-linux-m
        rpi5.config: 310KB, Image-rpi5: 75MB (9sec), bcm2712-rpi-5-b.dtb: 22KB
        All files on st in work/gentoo-arm64/gentoo-arm64/
 06:58  git init + .gitignore + initial commit (15 files, ~150MB)
-06:59  git push → ntr-git:repos/gentoo-arm64.git — OK
+06:59  git push → ntr-git:repos/gentoo-arm64.git — FAIL (LFS order wrong)
+07:00  LFS migrate rewrite → history diverged, ntr rejected, GitHub rejected 149MB
+07:19  Decision: delete repos, redo from scratch with correct LFS order
+07:24  rm -rf .git + git init + git lfs track BEFORE first add
+07:25  git add + commit — tar.xz is LFS pointer (3 lines, not 149MB blob)
+07:25  git push-ntr (GIT_LFS_SKIP_PUSH=1) → ntr OK (tar.xz as normal blob)
+07:26  git push-github → GitHub OK (tar.xz via LFS, 156MB @ 7.2 MB/s)
 
 == Config ==
 
@@ -54,6 +60,23 @@ Key RPi5 options forced =y:
   BLK_DEV_INITRD, IP_PNP, IP_PNP_DHCP (initramfs + early net)
   SERIAL_AMBA_PL011 (RPi5 uses ttyAMA10!)
 
+== Git repo ==
+
+Dual remotes:
+  origin  = ntr-git:repos/gentoo-arm64.git  (private, no LFS server)
+  github  = github-gentoo-arm64:smooker/gentoo-arm64.git  (public, LFS)
+
+Push aliases (in .git/config):
+  git push-ntr     — pushes to ntr, skips LFS upload (GIT_LFS_SKIP_PUSH=1)
+  git push-github  — pushes to GitHub with LFS (tar.xz stored in LFS)
+
+CRITICAL: git lfs track MUST be in .gitattributes BEFORE first commit!
+  Wrong:  git add sources/big.tar.xz → commit → lfs migrate (rewrites history!)
+  Right:  git lfs track "sources/*.tar.xz" → git add → commit (pointer from start)
+
+sources/*.tar.xz on ntr: stored as normal blob (ntr has no LFS)
+sources/*.tar.xz on GitHub: stored as LFS pointer → LFS storage
+
 == Lessons learned ==
 
 1. QEMU ARM64 emulation: TCG thread=multi is MANDATORY (10x speedup)
@@ -62,6 +85,8 @@ Key RPi5 options forced =y:
 4. distcc from QEMU to shp works but QEMU orchestration is the bottleneck
 5. Direct build on shp (14 local cores) >> distcc from st/QEMU
 6. Out-of-tree build (O=) keeps source clean for multiple device configs
+7. Git LFS: ALWAYS track patterns before first commit — post-hoc migrate rewrites history
+8. Dual-remote LFS: skip LFS push for remotes without LFS server (GIT_LFS_SKIP_PUSH=1)
 
 == Output (expected) ==
 
