@@ -114,9 +114,11 @@ $SCFG --enable BCM2711_THERMAL
 $SCFG --enable ARM_RASPBERRYPI_CPUFREQ
 $SCFG --enable SENSORS_RASPBERRYPI_HWMON
 
-# GPU
+# GPU + early framebuffer
 $SCFG --enable DRM_V3D
 $SCFG --enable DRM_VC4
+$SCFG --enable DRM_SIMPLEDRM
+$SCFG --enable SYSFB_SIMPLEFB
 
 # Filesystems
 $SCFG --enable EXT4_FS
@@ -147,6 +149,9 @@ $SCFG --enable CRYPTO_SHA512
 $SCFG --enable BLK_DEV_NBD
 $SCFG --enable IP_PNP
 $SCFG --enable IP_PNP_DHCP
+
+# Debug: netconsole
+$SCFG --enable NETCONSOLE
 
 # No modules
 $SCFG --disable MODULES
