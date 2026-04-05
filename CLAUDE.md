@@ -42,8 +42,13 @@ Goal: busybox (static) + nbd-client (static) + init script → NBD root boot
 - Risk: glib meson cross-compile needs libffi aarch64 — included in build script
 - NEXT: smooker runs deploy + build on shp, scp result back
 
-### init script — TODO
-- /init: ip config → nbd-client → (optional cryptsetup) → mount → switch_root
+### init script — DONE
+- `initramfs/init`: DHCP-driven boot selection via option 17 (root-path)
+- DHCP root-path `nbd:SERVER:PORT:EXPORT` → NBD root boot
+- No root-path or no `nbd:` prefix → local boot from SD (`/dev/mmcblk0p2`)
+- Kernel cmdline overrides: `boot=nbd`, `boot=local`, `nbd_server=`, `local_root=`
+- `mk-initramfs.sh` packs `initramfs.cpio.gz` (busybox + nbd-client + init + symlinks)
+- **Embedded in kernel**: `CONFIG_INITRAMFS_SOURCE` in `build-rpi5-on-shp.sh` points to `initramfs.cpio.gz`, no separate file needed at boot
 
 ## Build principles
 
@@ -53,10 +58,17 @@ Goal: busybox (static) + nbd-client (static) + init script → NBD root boot
 
 ## Workflow
 
-1. Claude edits scripts in `src/`
-2. `src/deploy2shp.sh` copies to shp
-3. smooker runs on shp
-4. Results back to Claude
+1. Claude edits scripts locally
+2. `deploy-shp.sh` — copies ALL build files to shp (scripts, initramfs, configs, tarballs)
+3. smooker runs on shp: `build-rpi5-on-shp.sh` (kernel) or `build-nbd-aarch64.sh` (nbd-client)
+4. scp results back to st
+
+## Key scripts
+
+- `deploy-shp.sh` — deploy everything to shp (SINGLE entry point)
+- `build-rpi5-on-shp.sh` — cross-compile kernel on shp (embeds initramfs.cpio.gz)
+- `build-nbd-aarch64.sh` — cross-compile nbd-client + deps on shp
+- `mk-initramfs.sh` — pack initramfs.cpio.gz from initramfs/ dir (run locally)
 
 ## Known issues
 

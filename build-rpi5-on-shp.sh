@@ -124,11 +124,17 @@ $SCFG --enable VFAT_FS
 $SCFG --enable NLS_CODEPAGE_437
 $SCFG --enable NLS_ISO8859_1
 
-# initramfs support
+# initramfs support — embed initramfs.cpio.gz into kernel Image
 $SCFG --enable BLK_DEV_INITRD
 $SCFG --enable RD_GZIP
 $SCFG --enable RD_XZ
 $SCFG --enable RD_ZSTD
+if [ -f "$BASEDIR/initramfs.cpio.gz" ]; then
+    $SCFG --set-str INITRAMFS_SOURCE "$BASEDIR/initramfs.cpio.gz"
+    echo "=== Embedding initramfs: $BASEDIR/initramfs.cpio.gz ==="
+else
+    echo "=== WARNING: initramfs.cpio.gz not found, kernel will have no initramfs ==="
+fi
 
 # Crypto (dm-crypt / LUKS)
 $SCFG --enable DM_CRYPT
