@@ -24,5 +24,9 @@ mnt/
 # QEMU runtime
 nvram.fd
 
+# Working dirs (not for git)
+tmp/
+src/
+
 # Legacy
 deploy-script.sh
