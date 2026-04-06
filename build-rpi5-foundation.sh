@@ -85,7 +85,7 @@ $SCFG --set-str INITRAMFS_SOURCE ""
 echo "=== initramfs DISABLED (debug mode) ==="
 
 # WiFi + BT firmware (brcmfmac needs firmware at probe time, before rootfs)
-$SCFG --set-str EXTRA_FIRMWARE "brcm/brcmfmac43455-sdio.bin brcm/brcmfmac43455-sdio.raspberrypi,5-model-b.txt brcm/brcmfmac43455-sdio.clm_blob brcm/BCM4345C0.hcd brcm/BCM4345C0.raspberrypi,5-model-b.hcd"
+$SCFG --set-str EXTRA_FIRMWARE "brcm/brcmfmac43455-sdio.bin brcm/brcmfmac43455-sdio.raspberrypi,5-model-b.bin brcm/brcmfmac43455-sdio.raspberrypi,5-model-b.txt brcm/brcmfmac43455-sdio.clm_blob brcm/BCM4345C0.hcd brcm/BCM4345C0.raspberrypi,5-model-b.hcd regulatory.db regulatory.db.p7s"
 $SCFG --set-str EXTRA_FIRMWARE_DIR "$BASEDIR/firmware"
 echo "=== WiFi/BT firmware embedded ==="
 
@@ -124,7 +124,7 @@ JOBS=$(nproc)
 echo "=== Local build on shp (-j${JOBS}) ==="
 
 echo "=== Compiling Image + DTBs (-j${JOBS}) ==="
-time $MAKE -j${JOBS} Image dtbs 2>&1 | tee "$BASEDIR/build-${DEVICE}-foundation.log"
+time $MAKE -j${JOBS} Image dtbs 2>&1 | awk '{print strftime("[%Y-%m-%d %H:%M:%S]"), $0; fflush()}' | tee "$BASEDIR/build-${DEVICE}-foundation.log"
 
 # Step 4: Collect output
 cp "$BUILDDIR/arch/arm64/boot/Image" "$BASEDIR/Image-${DEVICE}-foundation"
