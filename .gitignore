@@ -27,8 +27,9 @@ tarballs/
 # TFTP root (runtime, bind-mounted)
 tftpboot/
 
-# Kernel binaries (in kernels/ dir, tracked separately)
-kernels/
+# Kernel binaries (large, not for git)
+kernels/*
+!kernels/get.sh
 
 # Mount points
 mnt/
